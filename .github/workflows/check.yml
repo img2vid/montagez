@@ -22,6 +22,5 @@ jobs:
       - run: python -m unittest discover -s tests -v
       - if: runner.os == 'Linux'
         run: xvfb-run -a python -c "from studio import App; a=App(); a.update(); a.destroy()"
-      - run: git clone https://github.com/RanaAhmadGulabi/mov3.git upstream
-      - run: git -C upstream checkout --detach 9b7cfb376288334d8b09ee9a004aa3e700617492
+      - run: python -c "from studio import install_engine; install_engine('upstream')"
       - run: python tests/upstream_smoke.py upstream

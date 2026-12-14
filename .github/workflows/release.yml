@@ -32,8 +32,7 @@ jobs:
       - run: choco install ffmpeg -y --no-progress
       - run: python -m unittest discover -s tests -v
       - run: python -m PyInstaller --noconfirm --clean Montagez.spec
-      - run: git clone https://github.com/RanaAhmadGulabi/mov3.git upstream
-      - run: git -C upstream checkout --detach 9b7cfb376288334d8b09ee9a004aa3e700617492
+      - run: python -c "from studio import install_engine; install_engine('upstream')"
       - run: python tests/frozen_smoke.py upstream dist/Montagez/MontagezWorker.exe
       - shell: pwsh
         run: |
@@ -60,8 +59,7 @@ jobs:
       - run: python -m pip install -r requirements.txt "pyinstaller==6.12.0"
       - run: python -m unittest discover -s tests -v
       - run: python -m PyInstaller --noconfirm --clean Montagez.spec
-      - run: git clone https://github.com/RanaAhmadGulabi/mov3.git upstream
-      - run: git -C upstream checkout --detach 9b7cfb376288334d8b09ee9a004aa3e700617492
+      - run: python -c "from studio import install_engine; install_engine('upstream')"
       - run: python tests/frozen_smoke.py upstream dist/Montagez/MontagezWorker
       - run: bash packaging/linux.sh "$VERSION"
       - uses: actions/upload-artifact@v4
@@ -98,5 +96,5 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release/* --clobber
           else
-            gh release create "$TAG" release/* --target "$GITHUB_SHA" --title "Montagez $VERSION" --notes "Create videos from your audio, images and clips. Choose the Windows installer or portable ZIP, or a Linux DEB, RPM, AppImage, Flatpak or portable archive. Python is included; install FFmpeg with libx264 and Git, then install the upstream engine from the app. x86-64 builds. Flatpak uses host tools and is not a security sandbox." --latest
+            gh release create "$TAG" release/* --target "$GITHUB_SHA" --title "Montagez $VERSION" --notes "Create videos from your audio, images and clips. Choose the Windows installer or portable ZIP, or a Linux DEB, RPM, AppImage, Flatpak or portable archive. Python is included; install FFmpeg with libx264 (no Git required), then install the upstream engine from the app. x86-64 builds. Flatpak uses host tools and is not a security sandbox." --latest
           fi

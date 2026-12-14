@@ -21,6 +21,57 @@ MEDIA = ('.jpg', '.jpeg', '.png', '.bmp', '.webp', '.mp4', '.mov', '.avi', '.mkv
 PIN = '9b7cfb376288334d8b09ee9a004aa3e700617492'
 DEFAULT = dict(resolution='1280x720', fps='30', mode='fast', min_clip_duration='3', max_clip_duration='8', codec='libx264', preset='fast', crf='23', selection_mode='sequential', overlap_duration='0.5', soft_budget_tolerance='0.25', anti_consecutive=True, effects=True, effect_probability='0.75', pan_amount='0.10', transitions=True, allow_reuse=True, min_media_files='3', metrics=True, log_level='INFO')
 
+
+def install_engine(target, cancelled=lambda:False, log=print):
+    """Download the pinned upstream ZIP without requiring Git."""
+    import tempfile
+    import urllib.request
+    import zipfile
+    import stat
+    from pathlib import PurePosixPath
+    target=Path(target).expanduser().resolve()
+    if (target/'src/core/engine.py').is_file():
+        log('Engine already installed.');return
+    if target.exists() and (not target.is_dir() or any(target.iterdir())):
+        raise ValueError('Engine folder is not empty. Choose a new, empty folder in Engine & setup.')
+    target.parent.mkdir(parents=True,exist_ok=True)
+    def check_cancel():
+        if cancelled():raise RuntimeError('Engine download cancelled.')
+    with tempfile.TemporaryDirectory(prefix='.montage-download-',dir=target.parent) as temp:
+        temp=Path(temp); archive=temp/'engine.zip'; extracted=temp/'engine';extracted.mkdir()
+        url='https://codeload.github.com/RanaAhmadGulabi/mov3/zip/'+PIN
+        log('Downloading the original mov3 engine…')
+        req=urllib.request.Request(url,headers={'User-Agent':'Montagez'})
+        with urllib.request.urlopen(req,timeout=30) as response, archive.open('wb') as out:
+            size=0
+            while True:
+                check_cancel();chunk=response.read(65536)
+                if not chunk:break
+                size+=len(chunk)
+                if size>64*1024*1024:raise ValueError('Engine download exceeds size limit.')
+                out.write(chunk)
+        check_cancel()
+        with zipfile.ZipFile(archive) as z:
+            entries=z.infolist()
+            if len(entries)>10000 or sum(x.file_size for x in entries)>128*1024*1024:raise ValueError('Engine archive exceeds size limit.')
+            for info in entries:
+                check_cancel()
+                name=info.filename; parts=PurePosixPath(name).parts
+                if not parts or parts[0]!='mov3-'+PIN or '\\' in name or name.startswith('/') or any(x in ('.','..') or ':' in x for x in parts) or stat.S_ISLNK(info.external_attr>>16):
+                    raise ValueError('Unexpected path in engine archive.')
+                if len(parts)==1:continue
+                dest=extracted.joinpath(*parts[1:])
+                if info.is_dir():dest.mkdir(parents=True,exist_ok=True)
+                else:
+                    dest.parent.mkdir(parents=True,exist_ok=True)
+                    with z.open(info) as source,dest.open('wb') as out:
+                        shutil.copyfileobj(source,out)
+        if not (extracted/'src/core/engine.py').is_file() or not (extracted/'config/settings.toml').is_file():raise ValueError('Downloaded archive does not contain the expected engine.')
+        check_cancel()
+        if target.exists():target.rmdir()
+        extracted.rename(target)
+    log('Engine downloaded successfully. Git is not required.')
+
 def options(values):
     v = dict(values)
     match = re.fullmatch(r'(\d+)[xX](\d+)', v['resolution'].strip())
@@ -72,7 +123,7 @@ class App(tk.Tk):
             parent=left if i<8 else right; row=ttk.Frame(parent); row.pack(fill='x',pady=3); ttk.Label(row,text=label,width=28).pack(side='left'); widget=ttk.Combobox(row,textvariable=self.vars[k],values=choices,state='normal' if k in ('resolution','fps') else 'readonly',width=17) if choices else ttk.Entry(row,textvariable=self.vars[k],width=20); widget.pack(side='left',fill='x',expand=True)
         for k,label in [('anti_consecutive','Avoid consecutive duplicates'),('effects','Motion effects'),('transitions','Transitions (quality mode)'),('allow_reuse','Allow media reuse / shortage'),('metrics','Save JSON render report')]: ttk.Checkbutton(left if k in ('anti_consecutive','effects','transitions') else right,text=label,variable=self.vars[k]).pack(anchor='w',pady=3)
         ttk.Button(right,text='Restore defaults',command=lambda:[self.vars[k].set(v) for k,v in DEFAULT.items()]).pack(anchor='w',pady=4)
-        self.pathrow(setup,'mov3 source folder',self.engine,lambda:self.browse(self.engine)); ttk.Label(setup,text='Choose an existing mov3 checkout or download the pinned upstream revision.\nRequires FFmpeg, ffprobe and Git on PATH. Packaged editions include Python.\nInternet is needed only for installation. Rendering is local.').pack(anchor='w',pady=8)
+        self.pathrow(setup,'mov3 source folder',self.engine,lambda:self.browse(self.engine)); ttk.Label(setup,text='Choose an existing mov3 checkout or download the pinned upstream revision.\nRequires FFmpeg and ffprobe on PATH. Git is not needed. Packaged editions include Python.\nInternet is needed only for installation. Rendering is local.').pack(anchor='w',pady=8)
         ttk.Button(setup,text='Install engine and Python dependencies',command=self.install).pack(anchor='w',pady=3); ttk.Button(setup,text='Check dependencies',command=self.check).pack(anchor='w',pady=3)
         controls=ttk.Frame(outer); controls.pack(fill='x',pady=6); self.startbtn=ttk.Button(controls,text='Render queue',command=self.start); self.startbtn.pack(side='left'); self.cancelbtn=ttk.Button(controls,text='Cancel',command=self.cancel,state='disabled'); self.cancelbtn.pack(side='left',padx=6); ttk.Label(controls,textvariable=self.status).pack(side='left',padx=8)
         ttk.Progressbar(outer,variable=self.progress,maximum=100).pack(fill='x'); logframe=ttk.Frame(outer); logframe.pack(fill='both',expand=True,pady=(6,0)); self.log=tk.Text(logframe,height=9,wrap='word',state='disabled'); scroll=ttk.Scrollbar(logframe,command=self.log.yview); self.log.configure(yscrollcommand=scroll.set); scroll.pack(side='right',fill='y'); self.log.pack(side='left',fill='both',expand=True)
@@ -139,7 +190,7 @@ class App(tk.Tk):
         except OSError as e:messagebox.showerror('Open folder',str(e))
     def check(self):
         import importlib.util
-        checks={x:bool(shutil.which(x)) for x in ('ffmpeg','ffprobe','git')};checks.update({x:importlib.util.find_spec(x) is not None for x in ('toml','colorama')});checks['mov3 source']=(Path(self.engine.get())/'src/core/engine.py').is_file();messagebox.showinfo('Dependencies','\n'.join(f'{k}: {"OK" if v else "Missing"}' for k,v in checks.items()))
+        checks={x:bool(shutil.which(x)) for x in ('ffmpeg','ffprobe')};checks.update({x:importlib.util.find_spec(x) is not None for x in ('toml','colorama')});checks['mov3 source']=(Path(self.engine.get())/'src/core/engine.py').is_file();messagebox.showinfo('Dependencies','\n'.join(f'{k}: {"OK" if v else "Missing"}' for k,v in checks.items()))
     def begin(self):
         if self.running:return False
         self.running=True;self.stop.clear();self.startbtn.configure(state='disabled');self.cancelbtn.configure(state='normal');self.progress.set(0);return True
@@ -162,12 +213,13 @@ class App(tk.Tk):
         def task():
             try:
                 if not (target/'src/core/engine.py').is_file():
-                    target.parent.mkdir(parents=True,exist_ok=True)
-                    if self.run_process(['git','clone','https://github.com/RanaAhmadGulabi/mov3.git',str(target)]):raise RuntimeError('Git clone failed')
-                    if self.run_process(['git','-C',str(target),'checkout','--detach',PIN]):raise RuntimeError('Pinned checkout failed')
+                    install_engine(target,self.stop.is_set,lambda msg:self.events.put(('log',msg)))
+                if self.stop.is_set():raise RuntimeError('Engine setup cancelled.')
                 if not FROZEN and self.run_process([sys.executable,'-m','pip','install','toml>=0.10.2','colorama>=0.4.6']):raise RuntimeError('Python dependency installation failed')
                 self.events.put(('log','Engine setup completed.'))
-            except Exception as e:self.events.put(('log',str(e)))
+            except Exception as e:
+                self.events.put(('log','Engine setup failed: '+str(e)))
+                if not self.stop.is_set():self.events.put(('error','Engine setup failed: '+str(e)))
             finally:self.events.put(('done',None))
         threading.Thread(target=task,daemon=True).start()
     def start(self):
@@ -222,6 +274,7 @@ class App(tk.Tk):
                 if kind=='log':self.log.configure(state='normal');self.log.insert('end',data+'\n');self.log.see('end');self.log.configure(state='disabled')
                 elif kind=='progress':self.progress.set(data[0]);self.status.set(data[1])
                 elif kind=='state':i,state=data;self.jobs[i]['state']=state;self.refresh()
+                elif kind=='error':messagebox.showerror('Setup error',data)
                 elif kind=='done':self.running=False;self.startbtn.configure(state='normal');self.cancelbtn.configure(state='disabled');self.status.set('Cancelled' if self.stop.is_set() else 'Ready — see queue and log')
         except queue.Empty:pass
         self.after(100,self.poll)

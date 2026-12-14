@@ -1,9 +1,31 @@
 import tempfile, unittest, shutil, subprocess
 from pathlib import Path
-from studio import DEFAULT,options,media_files
+from studio import DEFAULT,options,media_files,install_engine,PIN
 from worker import mux,probe,unique_output
 
 class Tests(unittest.TestCase):
+    def test_engine_zip(self):
+        import io, zipfile
+        from unittest.mock import patch
+        def archive(bad=False):
+            buf=io.BytesIO()
+            with zipfile.ZipFile(buf,'w') as z:
+                for name in ['src/core/engine.py','config/settings.toml']:
+                    z.writestr('mov3-'+PIN+'/'+name,'test')
+                if bad:z.writestr('mov3-'+PIN+'/../escape','bad')
+            return buf.getvalue()
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            with patch('urllib.request.urlopen',return_value=io.BytesIO(archive())):
+                install_engine(root/'engine')
+                self.assertTrue((root/'engine/src/core/engine.py').is_file())
+            with patch('urllib.request.urlopen',return_value=io.BytesIO(archive(True))):
+                with self.assertRaises(ValueError):install_engine(root/'bad')
+                self.assertFalse((root/'bad').exists())
+                self.assertFalse((root/'escape').exists())
+            with patch('urllib.request.urlopen',return_value=io.BytesIO(archive())):
+                with self.assertRaises(RuntimeError):install_engine(root/'cancelled',lambda:True)
+                self.assertFalse((root/'cancelled').exists())
     def test_options(self):
         self.assertEqual(options(DEFAULT)['resolution'],[1280,720]); self.assertEqual(options(DEFAULT)['fps'],30)
     def test_invalid(self):
