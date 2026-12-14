@@ -1,0 +1,27 @@
+name: Cross-platform tests
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ['3.10', '3.12']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg python3-tk xvfb
+      - if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
+      - run: python -m pip install -r requirements.txt
+      - run: python -m py_compile studio.py worker.py
+      - run: python -m unittest discover -s tests -v
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a python -c "from studio import App; a=App(); a.update(); a.destroy()"
+      - run: git clone https://github.com/RanaAhmadGulabi/mov3.git upstream
+      - run: git -C upstream checkout --detach 9b7cfb376288334d8b09ee9a004aa3e700617492
+      - run: python tests/upstream_smoke.py upstream
