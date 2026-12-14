@@ -9,6 +9,7 @@ import threading
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
+from design import toolbar
 from timeline import natural_key, clips_for, validate_clip, make_plan, IMAGES
 
 AUDIO=('.mp3','.wav','.flac','.m4a','.ogg','.aac','.opus','.wma')
@@ -54,23 +55,21 @@ class EditorMixin:
         # Independent narration and video controls on one screen.
         upper=ttk.LabelFrame(parent,text='1  Narration / audio jobs',padding=6);upper.pack(fill='x',pady=(0,5))
         audio_bar=ttk.Frame(upper);audio_bar.pack(fill='x')
-        for label,cmd in [('Add audio files…',self.add),('Replace audio…',self.replace_audio),('Listen',self.listen_audio),('Remove job',self.remove),('Batch folders…',self.batch),('↑',lambda:self.move(-1)),('↓',lambda:self.move(1))]:
-            ttk.Button(audio_bar,text=label,command=cmd).pack(side='left',padx=2)
+        toolbar(audio_bar,[('Add audio…',self.add),('Replace audio…',self.replace_audio),('Listen',self.listen_audio),('Remove job',self.remove),('Batch folders…',self.batch),('Duplicate job',self.duplicate_job),('Move up',lambda:self.move(-1)),('Move down',lambda:self.move(1))])
         af=ttk.Frame(upper);af.pack(fill='x',pady=(4,0))
         self.tree=ttk.Treeview(af,columns=('audio','duration','count','state'),show='headings',selectmode='extended',height=3)
-        for col,title,width,stretch in [('audio','Narration file',440,True),('duration','Duration',105,False),('count','Media',70,False),('state','Status',100,False)]:
+        for col,title,width,stretch in [('audio','Narration file',230,True),('duration','Duration',105,False),('count','Media',70,False),('state','Status',100,False)]:
             self.tree.heading(col,text=title);self.tree.column(col,width=width,stretch=stretch)
         scroll=ttk.Scrollbar(af,orient='vertical',command=self.tree.yview);self.tree.configure(yscrollcommand=scroll.set);scroll.pack(side='right',fill='y');self.tree.pack(fill='x')
         self.tree.bind('<<TreeviewSelect>>',lambda e:self._show_job())
         self.tree.bind('<Double-1>',lambda e:self.replace_audio())
-        self.audio_detail=tk.StringVar(value='Add an audio file to begin.');ttk.Label(upper,textvariable=self.audio_detail,wraplength=900).pack(anchor='w')
+        self.audio_detail=tk.StringVar(value='Add an audio file to begin.');ttk.Label(upper,textvariable=self.audio_detail,wraplength=500).pack(anchor='w')
         media=ttk.LabelFrame(parent,text='2  Video and image sequence',padding=6);media.pack(fill='both',expand=True,pady=(0,5))
         bar=ttk.Frame(media);bar.pack(fill='x')
-        for label,cmd in [('Add videos / images…',self.add_clips),('Add folder…',self.add_clip_folder),('Replace…',self.replace_clip),('Remove',self.remove_clips),('↑',lambda:self.move_clips(-1)),('↓',lambda:self.move_clips(1)),('Sort A–Z / 1–9',self.sort_clips)]:
-            ttk.Button(bar,text=label,command=cmd).pack(side='left',padx=2)
+        toolbar(bar,[('Add videos / images…',self.add_clips),('Add folder…',self.add_clip_folder),('Replace…',self.replace_clip),('Remove',self.remove_clips),('Move up',lambda:self.move_clips(-1)),('Move down',lambda:self.move_clips(1)),('Sort by filename',self.sort_clips),('Duplicate clips',self.duplicate_clips)])
         table=ttk.Frame(media);table.pack(fill='both',expand=True,pady=4)
         self.clip_tree=ttk.Treeview(table,columns=('name','length','start','end','speed','output'),show='headings',selectmode='extended',height=5)
-        for col,label,width,stretch in [('name','Clip — drag to reorder',270,True),('length','Source',83,False),('start','Start',83,False),('end','End',83,False),('speed','Speed',65,False),('output','Fit / output',100,False)]:
+        for col,label,width,stretch in [('name','Clip — drag to reorder',170,True),('length','Source',83,False),('start','Start',83,False),('end','End',83,False),('speed','Speed',65,False),('output','Fit / output',100,False)]:
             self.clip_tree.heading(col,text=label);self.clip_tree.column(col,width=width,stretch=stretch)
         sb=ttk.Scrollbar(table,command=self.clip_tree.yview);self.clip_tree.configure(yscrollcommand=sb.set);sb.pack(side='right',fill='y');self.clip_tree.pack(fill='both',expand=True)
         self.clip_tree.bind('<<TreeviewSelect>>',lambda e:self._select_clip())
@@ -87,7 +86,13 @@ class EditorMixin:
         ttk.Button(actions,text='Preview frame',command=self.preview_clip).pack(side='left',padx=2)
         ttk.Button(actions,text='Open source',command=self.open_clip).pack(side='left',padx=2)
         ttk.Button(actions,text='Refresh durations',command=self.refresh_durations).pack(side='left',padx=2)
-        self.clip_detail=tk.StringVar(value='Select a clip to edit its start, end and speed.');ttk.Label(media,textvariable=self.clip_detail,wraplength=900).pack(anchor='w')
+        more=ttk.Frame(media);more.pack(fill='x',pady=2)
+        toolbar(more,[('Split clip',self.split_clip),('Bulk speed',self.bulk_speed),('Reverse order',self.reverse_clips),('Shuffle order',self.shuffle_clips),('Undo',self.undo),('Redo',self.redo),('Reset all edits',self.reset_all),('Export timeline',self.export_plan)])
+        transforms=ttk.Frame(media);transforms.pack(fill='x',pady=2)
+        self.clip_rotation=tk.StringVar(value='0');self.clip_mirror=tk.BooleanVar(value=False);self.clip_gray=tk.BooleanVar(value=False)
+        ttk.Label(transforms,text='Rotate').pack(side='left');ttk.Combobox(transforms,textvariable=self.clip_rotation,values=('0','90','180','270'),state='readonly',width=5).pack(side='left',padx=4)
+        ttk.Checkbutton(transforms,text='Mirror',variable=self.clip_mirror).pack(side='left');ttk.Checkbutton(transforms,text='Grayscale',variable=self.clip_gray).pack(side='left');ttk.Button(transforms,text='Apply transforms',command=self.apply_clip).pack(side='left',padx=4)
+        self.clip_detail=tk.StringVar(value='Select a clip to edit its start, end and speed.');ttk.Label(media,textvariable=self.clip_detail,wraplength=500).pack(anchor='w')
         self.summary=tk.StringVar(value='Add clips to see the planned duration.')
         summary=ttk.LabelFrame(parent,text='3  Montage length and order',padding=5);summary.pack(fill='x')
         controls=ttk.Frame(summary);controls.pack(fill='x')
@@ -95,7 +100,7 @@ class EditorMixin:
         modes=ttk.Combobox(controls,textvariable=self.vars['montage_mode'],values=('fit','trim','legacy'),state='readonly',width=10);modes.pack(side='left',padx=4)
         ttk.Label(controls,text='Order').pack(side='left',padx=(8,0))
         ttk.Combobox(controls,textvariable=self.vars['selection_mode'],values=('sequential','random'),state='readonly',width=12).pack(side='left',padx=4)
-        ttk.Label(controls,textvariable=self.summary,wraplength=650).pack(side='left',padx=5)
+        ttk.Label(summary,textvariable=self.summary,wraplength=500).pack(anchor='w',padx=5)
         for k in ('montage_mode','selection_mode','fps','max_clip_duration','allow_reuse'):
             self.vars[k].trace_add('write',lambda *_:self._update_rows())
 
@@ -155,13 +160,14 @@ class EditorMixin:
         if self.running:return
         names=filedialog.askopenfilenames(title='Select narration or TTS audio',filetypes=[('Audio files',' '.join('*'+x for x in AUDIO)),('All files','*')])
         if names:
+            self.checkpoint()
             self.jobs.extend(dict(audio=str(Path(p).resolve()),media='',clips=[],state='Queued') for p in names);self.refresh(len(self.jobs)-len(names))
 
     def replace_audio(self):
         job=self._job_required()
         if job is None:return
         p=filedialog.askopenfilename(title='Replace narration',filetypes=[('Audio files',' '.join('*'+x for x in AUDIO)),('All files','*')])
-        if p:job['audio']=str(Path(p).resolve());self._changed()
+        if p:self.checkpoint();job['audio']=str(Path(p).resolve());self._changed()
 
     def listen_audio(self):
         job=self._selected_job()
@@ -174,7 +180,7 @@ class EditorMixin:
         if job is None:return
         paths=filedialog.askopenfilenames(title='Choose individual video clips and images',filetypes=[('Video and images',' '.join('*'+x for x in MEDIA)),('All files','*')])
         if paths:
-            items=self._job_clips(job);index=len(items);items.extend(new_clip(p) for p in sorted(paths,key=natural_key));self._changed(index)
+            self.checkpoint();items=self._job_clips(job);index=len(items);items.extend(new_clip(p) for p in sorted(paths,key=natural_key));self._changed(index)
 
     def add_clip_folder(self):
         job=self._job_required()
@@ -184,19 +190,19 @@ class EditorMixin:
         try:paths=sorted((p for p in Path(path).iterdir() if p.is_file() and p.suffix.lower() in MEDIA),key=natural_key)
         except OSError as e:messagebox.showerror('Media folder',str(e));return
         if not paths:messagebox.showinfo('No media','No supported videos or images in that folder.');return
-        items=self._job_clips(job);index=len(items);items.extend(new_clip(p) for p in paths);self._changed(index)
+        self.checkpoint();items=self._job_clips(job);index=len(items);items.extend(new_clip(p) for p in paths);self._changed(index)
 
     def replace_clip(self):
         job=self._job_required();ids=self._clip_ids()
         if job is None or len(ids)!=1:return
         p=filedialog.askopenfilename(title='Replace selected clip',filetypes=[('Video and images',' '.join('*'+x for x in MEDIA)),('All files','*')])
-        if p:self._job_clips(job)[ids[0]]=new_clip(p);self._changed(ids[0])
+        if p:self.checkpoint();self._job_clips(job)[ids[0]]=new_clip(p);self._changed(ids[0])
 
     def remove_clips(self):
         if self.running:return
         job=self._selected_job();ids=self._clip_ids()
         if job is None or not ids:return
-        items=self._job_clips(job)
+        self.checkpoint();items=self._job_clips(job)
         for i in reversed(ids):del items[i]
         self._changed(min(ids[0],len(items)-1) if items else None)
 
@@ -204,14 +210,14 @@ class EditorMixin:
         if self.running:return
         job=self._selected_job()
         if job is None:return
-        ids=move_rows(self._job_clips(job),self._clip_ids(),delta)
+        self.checkpoint();ids=move_rows(self._job_clips(job),self._clip_ids(),delta)
         if ids:
             self._changed(ids[0]);self.clip_tree.selection_set([str(i) for i in ids])
 
     def sort_clips(self):
         if self.running:return
         job=self._selected_job()
-        if job is not None:self._job_clips(job).sort(key=lambda c:natural_key(c['path']));self._changed(0)
+        if job is not None:self.checkpoint();self._job_clips(job).sort(key=lambda c:natural_key(c['path']));self._changed(0)
 
     def _drag_start(self,event):
         row=self.clip_tree.identify_row(event.y);self._drag=(int(row),event.y) if row else None
@@ -222,30 +228,30 @@ class EditorMixin:
         row=self.clip_tree.identify_row(event.y);job=self._selected_job()
         if not row or job is None:return
         items=self._job_clips(job);i,j=start[0],int(row)
-        if i!=j:items.insert(j,items.pop(i));self._changed(j)
+        if i!=j:self.checkpoint();items.insert(j,items.pop(i));self._changed(j)
 
     def _select_clip(self):
         c=self._single_clip()
         if not c:
-            self.clip_start.set('0');self.clip_end.set('');self.clip_speed.set('1');self.clip_detail.set('Select one clip to edit it.');return
+            self.clip_start.set('0');self.clip_end.set('');self.clip_speed.set('1');self.clip_rotation.set('0');self.clip_mirror.set(False);self.clip_gray.set(False);self.clip_detail.set('Select one clip to edit it.');return
         self.clip_start.set(str(c.get('start',0)));self.clip_end.set('' if c.get('end') is None else str(c['end']));self.clip_speed.set(str(c.get('speed',1)))
-        self.clip_detail.set(str(c['path']))
+        self.clip_rotation.set(str(c.get('rotation',0)));self.clip_mirror.set(c.get('mirror',False));self.clip_gray.set(c.get('gray',False));self.clip_detail.set(str(c['path']))
 
     def apply_clip(self):
         if self.running:return
         job=self._selected_job();c=self._single_clip();ids=self._clip_ids()
         if job is None or c is None:return
         try:
-            edited=validate_clip(dict(path=c['path'],start=parse_time(self.clip_start.get()),end=parse_time(self.clip_end.get()) if self.clip_end.get().strip() else None,speed=float(self.clip_speed.get())))
+            edited=validate_clip(dict(path=c['path'],start=parse_time(self.clip_start.get()),end=parse_time(self.clip_end.get()) if self.clip_end.get().strip() else None,speed=float(self.clip_speed.get()),rotation=int(self.clip_rotation.get()),mirror=self.clip_mirror.get(),gray=self.clip_gray.get()))
             length=self._duration(c['path'],'v')
             if length is not None and (edited['start']>=length or (edited['end'] is not None and edited['end']>length+.001)):raise ValueError('Trim must be within the source duration.')
-            self._job_clips(job)[ids[0]]=edited;self._changed(ids[0])
+            self.checkpoint();self._job_clips(job)[ids[0]]=edited;self._changed(ids[0])
         except Exception as e:messagebox.showerror('Clip settings',str(e))
 
     def reset_clip(self):
         if self.running:return
         job=self._selected_job();c=self._single_clip();ids=self._clip_ids()
-        if job is not None and c is not None:self._job_clips(job)[ids[0]]=new_clip(c['path']);self._changed(ids[0])
+        if job is not None and c is not None:self.checkpoint();self._job_clips(job)[ids[0]]=new_clip(c['path']);self._changed(ids[0])
 
     def open_clip(self):
         c=self._single_clip()
@@ -345,10 +351,12 @@ class EditorMixin:
                     elif mode=='trim':note=f'{len(plan)} output clips'
             except Exception as e:note=str(e)
         elif mode=='legacy':note='Original mov3 planning; manual trim/speed not applied.'
+        from collections import Counter
+        counts=Counter(str(Path(c['path']).resolve()) for c in items)
         for i,c in enumerate(items):
             if self.clip_tree.exists(str(i)):
                 key=str(Path(c['path']).resolve())
                 # For a duplicated path, a single planned total would be misleading.
-                duplicate=sum(1 for x in items if str(Path(x['path']).resolve())==key)>1
+                duplicate=counts[key]>1
                 self.clip_tree.item(str(i),values=(Path(c['path']).name,time_text(lengths[i]),time_text(c.get('start',0)),time_text(c.get('end')) if c.get('end') is not None else 'Full',f'{float(c.get("speed",1)):.2f}×',time_text(planned.get(key)) if not duplicate else 'Repeated'))
         self.summary.set(f'{len(items)} clips | Selected: {time_text(nominal) if ready else "reading…"} | Audio: {time_text(audio)}'+(' | '+note if note else ''))

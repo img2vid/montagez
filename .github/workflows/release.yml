@@ -5,6 +5,8 @@ on:
     paths:
       - 'studio.py'
       - 'media_editor.py'
+      - 'design.py'
+      - 'enhancements.py'
       - 'ffmpeg_setup.py'
       - 'worker.py'
       - 'timeline.py'

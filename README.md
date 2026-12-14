@@ -33,6 +33,12 @@ Montagez accepts MP4, MOV, MKV and other supported videos, as well as images. It
 
 The fit and trim modes use clean cuts, preserve aspect ratio with padding, mute original video audio, and add your narration unchanged. Default output is 1920×1080 H.264 (libx264), AAC audio, MP4 with fast-start metadata. Original files are not modified. Video duration is checked within frame rounding tolerance. Extremely short or long inputs may result in very high or low playback speeds.
 
+## A comfortable editing workspace
+
+Resizable window, scrollable pages, light and dark themes, blue selection highlights, compact toolbars, and a dedicated log tab. Render controls remain at the bottom. Choose YouTube HD, 720p low-end PC, 480p preview, Shorts, square or 4K presets. Edit menu includes undo/redo (up to 30 media edits), duplicate jobs, copy sequences, and select all clips. Split, duplicate, reverse, shuffle and bulk-adjust clip speeds. Export a sequential timeline to CSV and check missing files before rendering. Render all jobs, selected jobs or failed jobs from the Render menu.
+
+For fit and trim modes, rotate, mirror or grayscale clips, choose padding/crop/stretch and padding color, set CPU thread count, AAC bitrate, volume, narration fades and optional loudness normalization. Changes are non-destructive. The default preserves narration timing and volume. Legacy mode retains the original engine and does not apply these additional clip/audio transforms.
+
 ## Download options
 
 | Platform | Download |

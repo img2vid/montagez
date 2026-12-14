@@ -21,7 +21,9 @@ def validate_clip(clip):
     speed=float(clip.get('speed',1))
     if not math.isfinite(start) or start<0 or (end is not None and (not math.isfinite(end) or end<=start)) or not math.isfinite(speed) or not .05<=speed<=20:raise ValueError('Invalid trim or speed for '+p.name)
     if p.suffix.lower() in IMAGES and (start!=0 or end is not None):raise ValueError('Trim is only available for videos.')
-    return dict(path=str(p.resolve()),start=start,end=end,speed=speed)
+    rotation=int(clip.get('rotation',0))
+    if rotation not in (0,90,180,270):raise ValueError('Rotation must be 0, 90, 180 or 270.')
+    return dict(path=str(p.resolve()),start=start,end=end,speed=speed,rotation=rotation,mirror=bool(clip.get('mirror',False)),gray=bool(clip.get('gray',False)))
 
 def make_plan(clips,duration,fps,probe,mode='fit',image_seconds=5,reuse=True):
     if not math.isfinite(duration) or duration<=0:raise ValueError('Invalid narration duration')
@@ -72,10 +74,15 @@ def render_plan(plan,settings,tmp,invoke):
             else:cmd+=['-ss',f'{c["start"]:.9f}','-i',c['path']]
             # Trim in source time, then change presentation timestamps before output FPS.
             timing='' if c['image'] else f'trim=duration={c["source"]:.9f},setpts=(PTS-STARTPTS)/{c["actual_speed"]:.12g},'
-            geometry=f'scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1'
-            vf=timing+geometry+f',fps={fps},tpad=stop_mode=clone:stop_duration={seconds+1/fps:.9f},trim=end_frame={frames},setpts=PTS-STARTPTS,format=yuv420p'
+            rotation={0:'',90:'transpose=clock,',180:'hflip,vflip,',270:'transpose=cclock,'}[c.get('rotation',0)]
+            transforms=rotation+('hflip,' if c.get('mirror') else '')+('hue=s=0,' if c.get('gray') else '')
+            framing=settings.get('framing','contain');bg=settings.get('background','black')
+            if framing=='cover':geometry=f'scale={w}:{h}:force_original_aspect_ratio=increase:force_divisible_by=2,crop={w}:{h},setsar=1'
+            elif framing=='stretch':geometry=f'scale={w}:{h},setsar=1'
+            else:geometry=f'scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color={bg},setsar=1'
+            vf=timing+transforms+geometry+f',fps={fps},tpad=stop_mode=clone:stop_duration={seconds+1/fps:.9f},trim=end_frame={frames},setpts=PTS-STARTPTS,format=yuv420p'
             cmd+=['-map','0:v:0','-an','-sn','-dn','-vf',vf,'-frames:v',str(frames),'-c:v',selected_codec]
-            if selected_codec=='libx264':cmd+=['-preset',settings['preset'],'-crf',str(settings['crf']),'-threads','2']
+            if selected_codec=='libx264':cmd+=['-preset',settings['preset'],'-crf',str(settings['crf']),'-threads',str(settings.get('threads',2))]
             elif selected_codec=='h264_nvenc':cmd+=['-preset','p4','-rc','vbr','-cq',str(settings['crf'])]
             elif selected_codec=='h264_amf':cmd+=['-quality','balanced','-rc','cqp','-qp_i',str(settings['crf']),'-qp_p',str(settings['crf'])]
             cmd+=['-pix_fmt','yuv420p','-video_track_timescale',str(fps*1000),out]

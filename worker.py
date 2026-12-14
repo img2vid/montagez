@@ -29,14 +29,22 @@ def unique_output(folder, stem):
         if not p.exists():return p
     raise RuntimeError('Too many output files')
 
-def mux(video,audio,out,duration,fps,preset,crf):
+def mux(video,audio,out,duration,fps,preset,crf,settings=None):
+    settings=settings or {}
     vdur=probe(video,'v'); delta=duration-vdur
     cmd=['ffmpeg','-hide_banner','-loglevel','error','-y','-i',video,'-i',audio,'-map','0:v:0','-map','1:a:0']
     if delta>1/max(fps,1):
         print(f'Extending final frame by {delta:.3f} s to preserve narration.',flush=True)
         cmd+=['-vf',f'tpad=stop_mode=clone:stop_duration={delta+2/fps:.6f}','-c:v','libx264','-preset',preset,'-crf',str(crf),'-pix_fmt','yuv420p']
     else:cmd+=['-c:v','copy']
-    cmd+=['-c:a','aac','-b:a','192k','-t',f'{duration:.6f}','-movflags','+faststart',out];invoke(cmd)
+    filters=[]
+    if settings.get('normalize'):filters+=['loudnorm=I=-16:TP=-1.5:LRA=11']
+    if settings.get('volume',100)!=100:filters+=[f'volume={settings["volume"]/100:.4f}']
+    fade_in=min(duration,float(settings.get('audio_fade_in',0)));fade_out=min(duration,float(settings.get('audio_fade_out',0)))
+    if fade_in:filters+=[f'afade=t=in:st=0:d={fade_in:.6f}']
+    if fade_out:filters+=[f'afade=t=out:st={duration-fade_out:.6f}:d={fade_out:.6f}']
+    if filters:cmd+=['-af',','.join(filters)]
+    cmd+=['-c:a','aac','-b:a',str(settings.get('audio_bitrate',192))+'k','-t',f'{duration:.6f}','-movflags','+faststart',out];invoke(cmd)
     if abs(probe(out,'a')-duration)>0.15 or abs(probe(out,'v')-duration)>max(.2,2/fps):raise RuntimeError('Output duration validation failed')
 
 def render(spec):
@@ -60,7 +68,7 @@ def render(spec):
         with tempfile.TemporaryDirectory(prefix='montage-ordered-') as temp, tempfile.TemporaryDirectory(prefix='.montage-',dir=out) as partial:
             visual=render_plan(plan,settings,temp,invoke);dest=Path(partial)/'final.mp4'
             print('@PROGRESS 95.0 Adding narration and validating output',flush=True)
-            mux(visual,audio,dest,duration,settings['fps'],settings['preset'],settings['crf'])
+            mux(visual,audio,dest,duration,settings['fps'],settings['preset'],settings['crf'],settings)
             shutil.move(dest,final)
         if settings['metrics']:final.with_suffix('.json').write_text(json.dumps(dict(mode=mode,source_duration=duration,settings=settings,clips=plan,output_file=str(final)),indent=2),encoding='utf-8')
         print('@PROGRESS 100.0 Complete',flush=True);print('Saved '+str(final),flush=True)
