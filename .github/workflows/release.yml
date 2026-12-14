@@ -1,0 +1,102 @@
+name: Build and publish releases
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'studio.py'
+      - 'worker.py'
+      - 'entry.py'
+      - 'Montagez.spec'
+      - 'requirements.txt'
+      - 'packaging/**'
+      - 'tests/**'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: montagez-release-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  VERSION: 1.0.${{ github.run_number }}
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: x64
+      - run: python -m pip install -r requirements.txt "pyinstaller==6.12.0"
+      - run: choco install ffmpeg -y --no-progress
+      - run: python -m unittest discover -s tests -v
+      - run: python -m PyInstaller --noconfirm --clean Montagez.spec
+      - run: git clone https://github.com/RanaAhmadGulabi/mov3.git upstream
+      - run: git -C upstream checkout --detach 9b7cfb376288334d8b09ee9a004aa3e700617492
+      - run: python tests/frozen_smoke.py upstream dist/Montagez/MontagezWorker.exe
+      - shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release | Out-Null
+          Compress-Archive -Path dist/Montagez -DestinationPath "release/Montagez-$env:VERSION-Windows-x64-Portable.zip"
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+          & $iscc "/DMyVersion=$env:VERSION" packaging/windows.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path "release/Montagez-$env:VERSION-Windows-x64-Setup.exe")) { throw "Installer missing" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: release/*
+          if-no-files-found: error
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg python3-tk xvfb rpm libfuse2 flatpak flatpak-builder
+      - run: python -m pip install -r requirements.txt "pyinstaller==6.12.0"
+      - run: python -m unittest discover -s tests -v
+      - run: python -m PyInstaller --noconfirm --clean Montagez.spec
+      - run: git clone https://github.com/RanaAhmadGulabi/mov3.git upstream
+      - run: git -C upstream checkout --detach 9b7cfb376288334d8b09ee9a004aa3e700617492
+      - run: python tests/frozen_smoke.py upstream dist/Montagez/MontagezWorker
+      - run: bash packaging/linux.sh "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: release/*
+          if-no-files-found: error
+      - run: bash packaging/flatpak.sh "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak
+          path: release/*.flatpak
+          if-no-files-found: error
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+      - name: Verify assets and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for suffix in Setup.exe Portable.zip .deb .rpm .AppImage .flatpak .tar.gz; do
+            compgen -G "release/*$suffix" >/dev/null || { echo "Missing $suffix"; exit 1; }
+          done
+          (cd release && sha256sum Montagez-* > SHA256SUMS.txt)
+          TAG="v$VERSION"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/* --clobber
+          else
+            gh release create "$TAG" release/* --target "$GITHUB_SHA" --title "Montagez $VERSION" --notes "Create videos from your audio, images and clips. Choose the Windows installer or portable ZIP, or a Linux DEB, RPM, AppImage, Flatpak or portable archive. Python is included; install FFmpeg with libx264 and Git, then install the upstream engine from the app. x86-64 builds. Flatpak uses host tools and is not a security sandbox." --latest
+          fi

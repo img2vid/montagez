@@ -38,6 +38,14 @@ def mux(video,audio,out,duration,fps,preset,crf):
     if abs(probe(out,'a')-duration)>0.15 or abs(probe(out,'v')-duration)>max(.2,2/fps):raise RuntimeError('Output duration validation failed')
 
 def render(spec):
+    if getattr(sys,'frozen',False):
+        if os.name=='nt':
+            import ctypes
+            ctypes.windll.kernel32.SetDllDirectoryW(None)
+        elif 'LD_LIBRARY_PATH_ORIG' in os.environ:
+            os.environ['LD_LIBRARY_PATH']=os.environ['LD_LIBRARY_PATH_ORIG']
+        else:
+            os.environ.pop('LD_LIBRARY_PATH',None)
     engine_path=Path(spec['engine']).resolve(); sys.path.insert(0,str(engine_path))
     from src.config.loader import load_config,get_config_loader
     from src.core.engine import VideoEngine,JobStatus

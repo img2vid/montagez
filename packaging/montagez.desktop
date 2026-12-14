@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Montagez
+Comment=Turn audio into beautiful videos automatically
+Exec=Montagez
+Icon=montagez
+Type=Application
+Categories=AudioVideo;Video;
+Terminal=false

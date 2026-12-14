@@ -13,7 +13,8 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
 ROOT = Path(__file__).resolve().parent
-DATA = Path(os.environ.get('LOCALAPPDATA', Path.home() / '.local' / 'share')) / 'OpenMuktiMontage'
+FROZEN = bool(getattr(sys, 'frozen', False))
+DATA = Path(os.environ.get('LOCALAPPDATA') or os.environ.get('XDG_DATA_HOME') or (Path.home() / '.local' / 'share')) / 'OpenMuktiMontage'
 ENGINE = DATA / 'mov3'
 AUDIO = ('.mp3', '.wav', '.flac', '.m4a', '.ogg')
 MEDIA = ('.jpg', '.jpeg', '.png', '.bmp', '.webp', '.mp4', '.mov', '.avi', '.mkv', '.webm')
@@ -71,7 +72,7 @@ class App(tk.Tk):
             parent=left if i<8 else right; row=ttk.Frame(parent); row.pack(fill='x',pady=3); ttk.Label(row,text=label,width=28).pack(side='left'); widget=ttk.Combobox(row,textvariable=self.vars[k],values=choices,state='normal' if k in ('resolution','fps') else 'readonly',width=17) if choices else ttk.Entry(row,textvariable=self.vars[k],width=20); widget.pack(side='left',fill='x',expand=True)
         for k,label in [('anti_consecutive','Avoid consecutive duplicates'),('effects','Motion effects'),('transitions','Transitions (quality mode)'),('allow_reuse','Allow media reuse / shortage'),('metrics','Save JSON render report')]: ttk.Checkbutton(left if k in ('anti_consecutive','effects','transitions') else right,text=label,variable=self.vars[k]).pack(anchor='w',pady=3)
         ttk.Button(right,text='Restore defaults',command=lambda:[self.vars[k].set(v) for k,v in DEFAULT.items()]).pack(anchor='w',pady=4)
-        self.pathrow(setup,'mov3 source folder',self.engine,lambda:self.browse(self.engine)); ttk.Label(setup,text='Choose an existing mov3 checkout or download the pinned upstream revision.\nRequires FFmpeg and ffprobe on PATH; Python packages: toml and colorama.\nInternet is needed only for installation. Rendering is local.').pack(anchor='w',pady=8)
+        self.pathrow(setup,'mov3 source folder',self.engine,lambda:self.browse(self.engine)); ttk.Label(setup,text='Choose an existing mov3 checkout or download the pinned upstream revision.\nRequires FFmpeg, ffprobe and Git on PATH. Packaged editions include Python.\nInternet is needed only for installation. Rendering is local.').pack(anchor='w',pady=8)
         ttk.Button(setup,text='Install engine and Python dependencies',command=self.install).pack(anchor='w',pady=3); ttk.Button(setup,text='Check dependencies',command=self.check).pack(anchor='w',pady=3)
         controls=ttk.Frame(outer); controls.pack(fill='x',pady=6); self.startbtn=ttk.Button(controls,text='Render queue',command=self.start); self.startbtn.pack(side='left'); self.cancelbtn=ttk.Button(controls,text='Cancel',command=self.cancel,state='disabled'); self.cancelbtn.pack(side='left',padx=6); ttk.Label(controls,textvariable=self.status).pack(side='left',padx=8)
         ttk.Progressbar(outer,variable=self.progress,maximum=100).pack(fill='x'); logframe=ttk.Frame(outer); logframe.pack(fill='both',expand=True,pady=(6,0)); self.log=tk.Text(logframe,height=9,wrap='word',state='disabled'); scroll=ttk.Scrollbar(logframe,command=self.log.yview); self.log.configure(yscrollcommand=scroll.set); scroll.pack(side='right',fill='y'); self.log.pack(side='left',fill='both',expand=True)
@@ -156,7 +157,7 @@ class App(tk.Tk):
     def install(self):
         if self.running:return
         target=Path(self.engine.get()).expanduser().resolve()
-        if not messagebox.askyesno('Install engine','Download mov3 from its original GitHub repository and install toml/colorama into this Python environment?'):return
+        if not messagebox.askyesno('Install engine','Download mov3 from its original GitHub repository?'):return
         if not self.begin():return
         def task():
             try:
@@ -164,7 +165,7 @@ class App(tk.Tk):
                     target.parent.mkdir(parents=True,exist_ok=True)
                     if self.run_process(['git','clone','https://github.com/RanaAhmadGulabi/mov3.git',str(target)]):raise RuntimeError('Git clone failed')
                     if self.run_process(['git','-C',str(target),'checkout','--detach',PIN]):raise RuntimeError('Pinned checkout failed')
-                if self.run_process([sys.executable,'-m','pip','install','toml>=0.10.2','colorama>=0.4.6']):raise RuntimeError('Python dependency installation failed')
+                if not FROZEN and self.run_process([sys.executable,'-m','pip','install','toml>=0.10.2','colorama>=0.4.6']):raise RuntimeError('Python dependency installation failed')
                 self.events.put(('log','Engine setup completed.'))
             except Exception as e:self.events.put(('log',str(e)))
             finally:self.events.put(('done',None))
@@ -193,7 +194,7 @@ class App(tk.Tk):
                     self.events.put(('state',(i,'Rendering'))); self.events.put(('progress',(0,f'Job {i+1}/{len(jobs)}')))
                     try:
                         with tempfile.TemporaryDirectory(prefix='montage-job-') as temp:
-                            spec=Path(temp)/'job.json';spec.write_text(json.dumps(dict(engine=str(eng),output=str(out),settings=cfg,audio=j['audio'],media=j['media'])),encoding='utf-8'); code=self.run_process([sys.executable,'-u',str(ROOT/'worker.py'),str(spec)])
+                            spec=Path(temp)/'job.json';spec.write_text(json.dumps(dict(engine=str(eng),output=str(out),settings=cfg,audio=j['audio'],media=j['media'])),encoding='utf-8'); code=self.run_process([str(Path(sys.executable).with_name('MontagezWorker.exe' if os.name=='nt' else 'MontagezWorker')), '--worker', str(spec)] if FROZEN else [sys.executable,'-u',str(ROOT/'worker.py'),str(spec)])
                         state='Cancelled' if self.stop.is_set() else ('Completed' if code==0 else 'Failed')
                     except Exception as e:self.events.put(('log',str(e)));state='Failed'
                     self.events.put(('state',(i,state)))
