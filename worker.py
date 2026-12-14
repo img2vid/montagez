@@ -1,7 +1,8 @@
 """Process isolation adapter for the actual upstream mov3 engine."""
 import json, os, shutil, subprocess, sys, tempfile, traceback
 from pathlib import Path
-from studio import media_files
+from studio import media_files, DATA
+import ffmpeg_setup
 
 def invoke(cmd):
     p=subprocess.run([str(x) for x in cmd],stdout=subprocess.PIPE,stderr=subprocess.PIPE,encoding='utf-8',errors='replace')
@@ -46,6 +47,7 @@ def render(spec):
             os.environ['LD_LIBRARY_PATH']=os.environ['LD_LIBRARY_PATH_ORIG']
         else:
             os.environ.pop('LD_LIBRARY_PATH',None)
+    if not ffmpeg_setup.find(DATA):raise RuntimeError('FFmpeg with libx264 unavailable. Run Engine & setup first.')
     engine_path=Path(spec['engine']).resolve(); sys.path.insert(0,str(engine_path))
     from src.config.loader import load_config,get_config_loader
     from src.core.engine import VideoEngine,JobStatus

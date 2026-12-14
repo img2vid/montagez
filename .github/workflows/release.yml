@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'studio.py'
+      - 'ffmpeg_setup.py'
       - 'worker.py'
       - 'entry.py'
       - 'Montagez.spec'
@@ -31,6 +32,7 @@ jobs:
       - run: python -m pip install -r requirements.txt "pyinstaller==6.12.0"
       - run: choco install ffmpeg -y --no-progress
       - run: python -m unittest discover -s tests -v
+      - run: python -c "from studio import DATA; import ffmpeg_setup; ffmpeg_setup.install(DATA, force=True)"
       - run: python -m PyInstaller --noconfirm --clean Montagez.spec
       - run: python -c "from studio import install_engine; install_engine('upstream')"
       - run: python tests/frozen_smoke.py upstream dist/Montagez/MontagezWorker.exe
@@ -58,6 +60,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg python3-tk xvfb rpm libfuse2 flatpak flatpak-builder
       - run: python -m pip install -r requirements.txt "pyinstaller==6.12.0"
       - run: python -m unittest discover -s tests -v
+      - run: python -c "from studio import DATA; import ffmpeg_setup; ffmpeg_setup.install(DATA, force=True)"
       - run: python -m PyInstaller --noconfirm --clean Montagez.spec
       - run: python -c "from studio import install_engine; install_engine('upstream')"
       - run: python tests/frozen_smoke.py upstream dist/Montagez/MontagezWorker
@@ -96,5 +99,5 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release/* --clobber
           else
-            gh release create "$TAG" release/* --target "$GITHUB_SHA" --title "Montagez $VERSION" --notes "Create videos from your audio, images and clips. Choose the Windows installer or portable ZIP, or a Linux DEB, RPM, AppImage, Flatpak or portable archive. Python is included; install FFmpeg with libx264 (no Git required), then install the upstream engine from the app. x86-64 builds. Flatpak uses host tools and is not a security sandbox." --latest
+            gh release create "$TAG" release/* --target "$GITHUB_SHA" --title "Montagez $VERSION" --notes "Create videos from your audio, images and clips. Choose the Windows installer or portable ZIP, or a Linux DEB, RPM, AppImage, Flatpak or portable archive. Python is included. Install the engine and FFmpeg with libx264 in the app; no Git or manual PATH setup required. x86-64 builds. Flatpak uses host tools and is not a security sandbox." --latest
           fi

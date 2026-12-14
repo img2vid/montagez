@@ -4,6 +4,21 @@ from studio import DEFAULT,options,media_files,install_engine,PIN
 from worker import mux,probe,unique_output
 
 class Tests(unittest.TestCase):
+    def test_ffmpeg_unpack(self):
+        import zipfile
+        from ffmpeg_setup import NAMES,unpack
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);archive=root/'ff.zip'
+            with zipfile.ZipFile(archive,'w') as z:
+                for name in NAMES:z.writestr('build/bin/'+name,b'example')
+                z.writestr('../../outside',b'ignored')
+            unpack(archive,root/'bin')
+            for name in NAMES:self.assertEqual((root/'bin'/name).read_bytes(),b'example')
+            self.assertFalse((root/'outside').exists())
+    @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'),'FFmpeg required')
+    def test_real_x264(self):
+        from ffmpeg_setup import usable
+        self.assertTrue(usable(Path(shutil.which('ffmpeg')).parent))
     def test_engine_zip(self):
         import io, zipfile
         from unittest.mock import patch

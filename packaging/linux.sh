@@ -16,7 +16,7 @@ Package: montagez
 Version: $version
 Architecture: amd64
 Maintainer: Montagez <https://github.com/img2vid/montagez>
-Depends: libc6 (>= 2.35), ffmpeg, libx11-6, libxext6, libxrender1, libxft2
+Depends: libc6 (>= 2.35), libx11-6, libxext6, libxrender1, libxft2
 Section: video
 Priority: optional
 Description: Turn audio into beautiful videos automatically
@@ -35,7 +35,7 @@ License: See upstream and bundled notices
 URL: https://github.com/img2vid/montagez
 BuildArch: x86_64
 AutoReqProv: no
-Requires: glibc >= 2.35, ffmpeg, libX11, libXext, libXrender, libXft
+Requires: glibc >= 2.35, libX11, libXext, libXrender, libXft
 %global __os_install_post %{nil}
 %description
 Automatically arrange images and video clips to fit your audio.

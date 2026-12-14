@@ -11,6 +11,7 @@ import threading
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
+import ffmpeg_setup
 
 ROOT = Path(__file__).resolve().parent
 FROZEN = bool(getattr(sys, 'frozen', False))
@@ -123,8 +124,8 @@ class App(tk.Tk):
             parent=left if i<8 else right; row=ttk.Frame(parent); row.pack(fill='x',pady=3); ttk.Label(row,text=label,width=28).pack(side='left'); widget=ttk.Combobox(row,textvariable=self.vars[k],values=choices,state='normal' if k in ('resolution','fps') else 'readonly',width=17) if choices else ttk.Entry(row,textvariable=self.vars[k],width=20); widget.pack(side='left',fill='x',expand=True)
         for k,label in [('anti_consecutive','Avoid consecutive duplicates'),('effects','Motion effects'),('transitions','Transitions (quality mode)'),('allow_reuse','Allow media reuse / shortage'),('metrics','Save JSON render report')]: ttk.Checkbutton(left if k in ('anti_consecutive','effects','transitions') else right,text=label,variable=self.vars[k]).pack(anchor='w',pady=3)
         ttk.Button(right,text='Restore defaults',command=lambda:[self.vars[k].set(v) for k,v in DEFAULT.items()]).pack(anchor='w',pady=4)
-        self.pathrow(setup,'mov3 source folder',self.engine,lambda:self.browse(self.engine)); ttk.Label(setup,text='Choose an existing mov3 checkout or download the pinned upstream revision.\nRequires FFmpeg and ffprobe on PATH. Git is not needed. Packaged editions include Python.\nInternet is needed only for installation. Rendering is local.').pack(anchor='w',pady=8)
-        ttk.Button(setup,text='Install engine and Python dependencies',command=self.install).pack(anchor='w',pady=3); ttk.Button(setup,text='Check dependencies',command=self.check).pack(anchor='w',pady=3)
+        self.pathrow(setup,'mov3 source folder',self.engine,lambda:self.browse(self.engine)); ttk.Label(setup,text='Choose an existing mov3 checkout or download the pinned upstream revision.\nSetup installs FFmpeg, ffprobe and the engine automatically. Git is not needed.\nInternet is needed only for installation. Rendering is local.').pack(anchor='w',pady=8)
+        ttk.Button(setup,text='Install engine and FFmpeg',command=self.install).pack(anchor='w',pady=3); ttk.Button(setup,text='Check dependencies',command=self.check).pack(anchor='w',pady=3)
         controls=ttk.Frame(outer); controls.pack(fill='x',pady=6); self.startbtn=ttk.Button(controls,text='Render queue',command=self.start); self.startbtn.pack(side='left'); self.cancelbtn=ttk.Button(controls,text='Cancel',command=self.cancel,state='disabled'); self.cancelbtn.pack(side='left',padx=6); ttk.Label(controls,textvariable=self.status).pack(side='left',padx=8)
         ttk.Progressbar(outer,variable=self.progress,maximum=100).pack(fill='x'); logframe=ttk.Frame(outer); logframe.pack(fill='both',expand=True,pady=(6,0)); self.log=tk.Text(logframe,height=9,wrap='word',state='disabled'); scroll=ttk.Scrollbar(logframe,command=self.log.yview); self.log.configure(yscrollcommand=scroll.set); scroll.pack(side='right',fill='y'); self.log.pack(side='left',fill='both',expand=True)
     def pathrow(self,parent,label,var,command):
@@ -190,7 +191,7 @@ class App(tk.Tk):
         except OSError as e:messagebox.showerror('Open folder',str(e))
     def check(self):
         import importlib.util
-        checks={x:bool(shutil.which(x)) for x in ('ffmpeg','ffprobe')};checks.update({x:importlib.util.find_spec(x) is not None for x in ('toml','colorama')});checks['mov3 source']=(Path(self.engine.get())/'src/core/engine.py').is_file();messagebox.showinfo('Dependencies','\n'.join(f'{k}: {"OK" if v else "Missing"}' for k,v in checks.items()))
+        checks={'FFmpeg + ffprobe + libx264':bool(ffmpeg_setup.find(DATA))};checks.update({x:importlib.util.find_spec(x) is not None for x in ('toml','colorama')});checks['mov3 source']=(Path(self.engine.get())/'src/core/engine.py').is_file();messagebox.showinfo('Dependencies','\n'.join(f'{k}: {"OK" if v else "Missing"}' for k,v in checks.items()))
     def begin(self):
         if self.running:return False
         self.running=True;self.stop.clear();self.startbtn.configure(state='disabled');self.cancelbtn.configure(state='normal');self.progress.set(0);return True
@@ -208,10 +209,11 @@ class App(tk.Tk):
     def install(self):
         if self.running:return
         target=Path(self.engine.get()).expanduser().resolve()
-        if not messagebox.askyesno('Install engine','Download mov3 from its original GitHub repository?'):return
+        if not messagebox.askyesno('Install engine','Set up mov3 and FFmpeg with libx264? Internet access is needed only if components are missing.'):return
         if not self.begin():return
         def task():
             try:
+                ffmpeg_setup.install(DATA,self.stop.is_set,lambda msg:self.events.put(('log',msg)))
                 if not (target/'src/core/engine.py').is_file():
                     install_engine(target,self.stop.is_set,lambda msg:self.events.put(('log',msg)))
                 if self.stop.is_set():raise RuntimeError('Engine setup cancelled.')
@@ -228,7 +230,7 @@ class App(tk.Tk):
             cfg=options({k:v.get() for k,v in self.vars.items()}); eng=Path(self.engine.get()).expanduser().resolve();out=Path(self.output.get()).expanduser().resolve()
             if not self.jobs:raise ValueError('Add at least one audio job.')
             if not (eng/'src/core/engine.py').is_file():raise ValueError('Install or select the mov3 engine first.')
-            if not shutil.which('ffmpeg') or not shutil.which('ffprobe'):raise ValueError('Install FFmpeg and ffprobe and add them to PATH.')
+            if not ffmpeg_setup.find(DATA):raise ValueError('FFmpeg with libx264 is missing. Open Engine & setup and click Install engine and FFmpeg.')
             out.mkdir(parents=True,exist_ok=True)
             for j in self.jobs:
                 if not Path(j['audio']).is_file():raise ValueError('Missing audio: '+j['audio'])
