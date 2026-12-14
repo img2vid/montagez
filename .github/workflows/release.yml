@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'studio.py'
+      - 'media_editor.py'
       - 'ffmpeg_setup.py'
       - 'worker.py'
       - 'timeline.py'

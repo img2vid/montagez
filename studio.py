@@ -13,13 +13,12 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import ffmpeg_setup
 from timeline import natural_key, clips_for, validate_clip
+from media_editor import EditorMixin, AUDIO, MEDIA
 
 ROOT = Path(__file__).resolve().parent
 FROZEN = bool(getattr(sys, 'frozen', False))
 DATA = Path(os.environ.get('LOCALAPPDATA') or os.environ.get('XDG_DATA_HOME') or (Path.home() / '.local' / 'share')) / 'OpenMuktiMontage'
 ENGINE = DATA / 'mov3'
-AUDIO = ('.mp3', '.wav', '.flac', '.m4a', '.ogg')
-MEDIA = ('.jpg', '.jpeg', '.png', '.bmp', '.webp', '.mp4', '.mov', '.avi', '.mkv', '.webm')
 PIN = '9b7cfb376288334d8b09ee9a004aa3e700617492'
 DEFAULT = dict(montage_mode='fit', resolution='1920x1080', fps='30', mode='fast', min_clip_duration='3', max_clip_duration='8', codec='libx264', preset='fast', crf='23', selection_mode='sequential', overlap_duration='0.5', soft_budget_tolerance='0.25', anti_consecutive=True, effects=True, effect_probability='0.75', pan_amount='0.10', transitions=True, allow_reuse=True, min_media_files='3', metrics=True, log_level='INFO')
 
@@ -100,9 +99,9 @@ def media_files(folder):
 def launch_kwargs():
     return {'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW} if os.name=='nt' else {'start_new_session':True}
 
-class App(tk.Tk):
+class App(EditorMixin, tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Montagez'); self.geometry('1050x740'); self.minsize(720,520)
+        super().__init__(); self.title('Montagez'); self.geometry('1180x850'); self.minsize(950,720)
         self.jobs=[]; self.events=queue.Queue(); self.process=None; self.running=False; self.stop=threading.Event(); self.guard=threading.Lock()
         self.engine=tk.StringVar(value=str(ENGINE)); self.output=tk.StringVar(value=str(Path.home()/'Videos'/'Montage')); self.vars={k:(tk.BooleanVar(value=v) if isinstance(v,bool) else tk.StringVar(value=v)) for k,v in DEFAULT.items()}
         self.status=tk.StringVar(value='Ready'); self.progress=tk.DoubleVar(); self.build(); self.protocol('WM_DELETE_WINDOW',self.close); self.after(100,self.poll)
@@ -110,13 +109,8 @@ class App(tk.Tk):
         outer=ttk.Frame(self,padding=12); outer.pack(fill='both',expand=True)
         ttk.Label(outer,text='Montagez',font=('TkDefaultFont',19,'bold')).pack(anchor='w'); ttk.Label(outer,text='Offline audio-to-video automation • powered by mov3').pack(anchor='w',pady=(0,8))
         tabs=ttk.Notebook(outer); tabs.pack(fill='both',expand=True)
-        jobs=ttk.Frame(tabs,padding=8); settings=ttk.Frame(tabs,padding=8); setup=ttk.Frame(tabs,padding=8); tabs.add(jobs,text='Queue'); tabs.add(settings,text='Render settings'); tabs.add(setup,text='Engine & setup')
-        self.tree=ttk.Treeview(jobs,columns=('audio','media','state'),show='headings',selectmode='extended',height=9)
-        for col,title,width in [('audio','Audio file',280),('media','Media folder',350),('state','Status',120)]: self.tree.heading(col,text=title); self.tree.column(col,width=width)
-        self.tree.pack(fill='both',expand=True)
-        bar=ttk.Frame(jobs); bar.pack(fill='x',pady=6)
-        for label,cmd in [('Add audio + media',self.add),('Add batch folders',self.batch),('Change media folder',self.change),('Arrange clips',self.arrange),('Remove',self.remove),('Move up',lambda:self.move(-1)),('Move down',lambda:self.move(1))]: ttk.Button(bar,text=label,command=cmd).pack(side='left',padx=2)
-        ttk.Label(jobs,text='Arrange clips: reorder individual videos, set trim points and relative playback speed.').pack(anchor='w')
+        jobs=ttk.Frame(tabs,padding=8); settings=ttk.Frame(tabs,padding=8); setup=ttk.Frame(tabs,padding=8); tabs.add(jobs,text='Media workspace'); tabs.add(settings,text='Render settings'); tabs.add(setup,text='Engine & setup')
+        self.build_editor(jobs)
         self.pathrow(jobs,'Output folder',self.output,lambda:self.browse(self.output))
         tools=ttk.Frame(jobs); tools.pack(fill='x',pady=4)
         for label,cmd in [('Save project',self.save),('Open project',self.load),('Open output',self.open_output)]: ttk.Button(tools,text=label,command=cmd).pack(side='left',padx=3)
@@ -130,86 +124,21 @@ class App(tk.Tk):
         self.pathrow(setup,'mov3 source folder',self.engine,lambda:self.browse(self.engine)); ttk.Label(setup,text='Choose an existing mov3 checkout or download the pinned upstream revision.\nSetup installs FFmpeg, ffprobe and the engine automatically. Git is not needed.\nInternet is needed only for installation. Rendering is local.').pack(anchor='w',pady=8)
         ttk.Button(setup,text='Install engine and FFmpeg',command=self.install).pack(anchor='w',pady=3); ttk.Button(setup,text='Check dependencies',command=self.check).pack(anchor='w',pady=3)
         controls=ttk.Frame(outer); controls.pack(fill='x',pady=6); self.startbtn=ttk.Button(controls,text='Render queue',command=self.start); self.startbtn.pack(side='left'); self.cancelbtn=ttk.Button(controls,text='Cancel',command=self.cancel,state='disabled'); self.cancelbtn.pack(side='left',padx=6); ttk.Label(controls,textvariable=self.status).pack(side='left',padx=8)
-        ttk.Progressbar(outer,variable=self.progress,maximum=100).pack(fill='x'); logframe=ttk.Frame(outer); logframe.pack(fill='both',expand=True,pady=(6,0)); self.log=tk.Text(logframe,height=9,wrap='word',state='disabled'); scroll=ttk.Scrollbar(logframe,command=self.log.yview); self.log.configure(yscrollcommand=scroll.set); scroll.pack(side='right',fill='y'); self.log.pack(side='left',fill='both',expand=True)
+        ttk.Progressbar(outer,variable=self.progress,maximum=100).pack(fill='x'); logframe=ttk.Frame(outer); logframe.pack(fill='both',expand=True,pady=(6,0)); self.log=tk.Text(logframe,height=5,wrap='word',state='disabled'); scroll=ttk.Scrollbar(logframe,command=self.log.yview); self.log.configure(yscrollcommand=scroll.set); scroll.pack(side='right',fill='y'); self.log.pack(side='left',fill='both',expand=True)
     def pathrow(self,parent,label,var,command):
         row=ttk.Frame(parent); row.pack(fill='x',pady=4); ttk.Label(row,text=label,width=20).pack(side='left'); ttk.Entry(row,textvariable=var).pack(side='left',fill='x',expand=True); ttk.Button(row,text='Browse',command=command).pack(side='left',padx=4)
     def browse(self,var):
         d=filedialog.askdirectory()
         if d: var.set(d)
-    def refresh(self):
-        self.tree.delete(*self.tree.get_children())
-        for i,j in enumerate(self.jobs): self.tree.insert('', 'end',iid=str(i),values=(j['audio'],j['media'] if 'clips' not in j else f'{len(j["clips"])} arranged clips',j.get('state','Queued')))
-    def add(self):
-        if self.running:return
-        files=filedialog.askopenfilenames(filetypes=[('Audio',' '.join('*'+s for s in AUDIO)),('All files','*')])
-        if not files:return
-        folder=filedialog.askdirectory(title='Choose media folder for selected audio files')
-        if folder:
-            for f in files:self.jobs.append(dict(audio=f,media=folder,state='Queued'))
-            self.refresh()
     def batch(self):
         if self.running:return
         a=filedialog.askdirectory(title='Audio directory')
         if not a:return
         m=filedialog.askdirectory(title='Media root (subfolder matching each audio name)')
         if m:
-            for p in sorted(Path(a).iterdir()):
-                if p.is_file() and p.suffix.lower() in AUDIO:self.jobs.append(dict(audio=str(p),media=str(Path(m)/p.stem),state='Queued'))
+            for p in sorted(Path(a).iterdir(),key=natural_key):
+                if p.is_file() and p.suffix.lower() in AUDIO:self.jobs.append(dict(audio=str(p.resolve()),media=str(Path(m)/p.stem),state='Queued'))
             self.refresh()
-    def change(self):
-        if self.running:return
-        ids=self.tree.selection()
-        if not ids:return
-        d=filedialog.askdirectory()
-        if d:
-            for i in ids:
-                self.jobs[int(i)]['media']=d;self.jobs[int(i)].pop('clips',None)
-            self.refresh()
-    def arrange(self):
-        if self.running:return
-        ids=self.tree.selection()
-        if len(ids)!=1:messagebox.showinfo('Arrange clips','Select one audio job first.');return
-        job=self.jobs[int(ids[0])]
-        try:items=clips_for(job,[] if 'clips' in job else media_files(job['media']))
-        except OSError:items=[]
-        dialog=tk.Toplevel(self);dialog.title('Arrange clips • '+Path(job['audio']).name);dialog.geometry('850x520');dialog.transient(self);dialog.grab_set()
-        frame=ttk.Frame(dialog,padding=10);frame.pack(fill='both',expand=True)
-        tree=ttk.Treeview(frame,columns=('file','start','end','speed'),show='headings',selectmode='browse')
-        for col,label,width in [('file','Clip file (top to bottom)',460),('start','Start (s)',90),('end','End (s)',90),('speed','Speed',90)]:tree.heading(col,text=label);tree.column(col,width=width)
-        tree.pack(fill='both',expand=True)
-        def refresh(select=None):
-            tree.delete(*tree.get_children())
-            for i,c in enumerate(items):tree.insert('','end',iid=str(i),values=(c['path'],c.get('start',0),c.get('end') if c.get('end') is not None else 'Full',c.get('speed',1)))
-            if select is not None and 0<=select<len(items):tree.selection_set(str(select));tree.see(str(select))
-        def index():return int(tree.selection()[0]) if tree.selection() else None
-        def add():
-            names=filedialog.askopenfilenames(parent=dialog,filetypes=[('Media',' '.join('*'+x for x in MEDIA)),('All files','*')])
-            items.extend(dict(path=p,start=0,end=None,speed=1) for p in names);refresh()
-        def remove():
-            i=index()
-            if i is not None:items.pop(i);refresh(min(i,len(items)-1))
-        def move(delta):
-            i=index()
-            if i is not None and 0<=i+delta<len(items):items[i],items[i+delta]=items[i+delta],items[i];refresh(i+delta)
-        def edit():
-            from tkinter import simpledialog
-            i=index()
-            if i is None:return
-            c=items[i]
-            value=simpledialog.askstring('Trim and speed','Start seconds, end seconds (blank = full), speed multiplier\nExample: 2, 12, 1.5\nIn Fit mode, speeds are adjusted proportionally to fit the narration.',initialvalue=f'{c.get("start",0)}, {c.get("end") or ""}, {c.get("speed",1)}',parent=dialog)
-            if value is None:return
-            try:
-                a,b,d=(v.strip() for v in value.split(','));items[i]=validate_clip(dict(path=c['path'],start=float(a),end=float(b) if b else None,speed=float(d)));refresh(i)
-            except Exception as e:messagebox.showerror('Invalid clip',str(e),parent=dialog)
-        def sort():
-            items.sort(key=lambda c:natural_key(c['path']));refresh()
-        def save():
-            if not items:messagebox.showerror('No clips','Add at least one clip.',parent=dialog);return
-            job['clips']=items;self.refresh();dialog.destroy()
-        bar=ttk.Frame(frame);bar.pack(fill='x',pady=8)
-        for label,cmd in [('Add files',add),('Remove',remove),('Move up',lambda:move(-1)),('Move down',lambda:move(1)),('Sort by filename',sort),('Trim / speed',edit)]:ttk.Button(bar,text=label,command=cmd).pack(side='left',padx=2)
-        ttk.Label(frame,text='Fit and trim modes follow this list exactly in sequential mode. Fit changes video speed; the narration is never sped up.').pack(anchor='w',pady=4)
-        ttk.Button(frame,text='Save clip order',command=save).pack(anchor='e');refresh()
     def remove(self):
         if self.running:return
         for i in sorted(map(int,self.tree.selection()),reverse=True):del self.jobs[i]
@@ -217,7 +146,7 @@ class App(tk.Tk):
     def move(self,delta):
         if self.running or len(self.tree.selection())!=1:return
         i=int(self.tree.selection()[0]); n=i+delta
-        if 0<=n<len(self.jobs):self.jobs[i],self.jobs[n]=self.jobs[n],self.jobs[i];self.refresh();self.tree.selection_set(str(n))
+        if 0<=n<len(self.jobs):self.jobs[i],self.jobs[n]=self.jobs[n],self.jobs[i];self.refresh(n)
     def save(self):
         p=filedialog.asksaveasfilename(defaultextension='.json',filetypes=[('Montage project','*.json')])
         if p:
@@ -278,7 +207,7 @@ class App(tk.Tk):
         try:
             cfg=options({k:v.get() for k,v in self.vars.items()}); eng=Path(self.engine.get()).expanduser().resolve();out=Path(self.output.get()).expanduser().resolve()
             if not self.jobs:raise ValueError('Add at least one audio job.')
-            if not (eng/'src/core/engine.py').is_file():raise ValueError('Install or select the mov3 engine first.')
+            if cfg['montage_mode']=='legacy' and not (eng/'src/core/engine.py').is_file():raise ValueError('Install or select the mov3 engine first.')
             if not ffmpeg_setup.find(DATA):raise ValueError('FFmpeg with libx264 is missing. Open Engine & setup and click Install engine and FFmpeg.')
             out.mkdir(parents=True,exist_ok=True)
             for j in self.jobs:
@@ -286,7 +215,7 @@ class App(tk.Tk):
                 selected=clips_for(j,[] if 'clips' in j else media_files(j['media']))
                 for clip in selected:validate_clip(clip)
                 count=len(selected)
-                if not count:raise ValueError('No supported media in '+j['media'])
+                if not count:raise ValueError('Add videos or images for '+Path(j['audio']).name)
                 if cfg['montage_mode']=='legacy' and count<cfg['min_media_files'] and not cfg['allow_reuse']:raise ValueError('Too few media files in '+j['media'])
         except Exception as e:messagebox.showerror('Cannot start',str(e));return
         if not self.begin():return
@@ -327,8 +256,9 @@ class App(tk.Tk):
                 if kind=='log':self.log.configure(state='normal');self.log.insert('end',data+'\n');self.log.see('end');self.log.configure(state='disabled')
                 elif kind=='progress':self.progress.set(data[0]);self.status.set(data[1])
                 elif kind=='state':i,state=data;self.jobs[i]['state']=state;self.refresh()
+                elif kind in ('media_meta','media_preview'):self.media_event(kind,data)
                 elif kind=='error':messagebox.showerror('Setup error',data)
-                elif kind=='done':self.running=False;self.startbtn.configure(state='normal');self.cancelbtn.configure(state='disabled');self.status.set('Cancelled' if self.stop.is_set() else 'Ready — see queue and log')
+                elif kind=='done':self.running=False;self.startbtn.configure(state='normal');self.cancelbtn.configure(state='disabled');self.status.set('Cancelled' if self.stop.is_set() else 'Ready — see queue and log');self.refresh_durations()
         except queue.Empty:pass
         self.after(100,self.poll)
 

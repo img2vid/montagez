@@ -17,11 +17,11 @@ Have a podcast, audiobook, narration, song or voice recording? Add your favorite
 
 1. Install or extract Montagez and open it.
 2. In **Engine & setup**, click **Install engine and FFmpeg** once. Montagez downloads missing components automatically.
-3. Add your audio and a folder containing images or videos.
-4. Select the audio job and click **Arrange clips** to reorder videos, trim their start/end, or set playback speed. Choose **fit** (default), **trim**, or **legacy** in Render settings.
+3. In **Media workspace**, click **Add audio files** and select your TTS narration. Select the narration job and click **Add videos / images** or **Add folder**. No special folder names are needed.
+4. Drag individual videos up or down in the list, use the arrow buttons, or sort by filename. Select one clip to adjust start, end and speed in the inline editor, then click **Apply**. Preview a frame, replace clips, and check the source and fitted durations without leaving the workspace. Choose **fit** (default), **trim**, or **legacy** in the mode selector.
 5. Click **Render queue**. Your finished MP4 will be saved locally.
 
-You can work offline after setup, save projects, reorder jobs, monitor progress, and cancel a render whenever you need to.
+The Listen and Open source buttons use your default media player; Preview frame displays a still image inside Montagez. Original media files are never changed. You can work offline after setup, save projects, reorder jobs, monitor progress, and cancel a render whenever you need to.
 
 ## Make your videos fit the narration
 
