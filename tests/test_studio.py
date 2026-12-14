@@ -19,6 +19,33 @@ class Tests(unittest.TestCase):
     def test_real_x264(self):
         from ffmpeg_setup import usable
         self.assertTrue(usable(Path(shutil.which('ffmpeg')).parent))
+    def test_fit_plan(self):
+        from timeline import make_plan,natural_key
+        self.assertEqual(sorted(['10.mp4','2.mp4','1.mp4'],key=natural_key),['1.mp4','2.mp4','10.mp4'])
+        with tempfile.TemporaryDirectory() as d:
+            a=Path(d)/'a.mp4';b=Path(d)/'b.mp4';a.touch();b.touch()
+            clips=[dict(path=str(a),start=1,end=5),dict(path=str(b))]
+            plan=make_plan(clips,12,25,lambda p,k:8 if p.endswith('a.mp4') else 2)
+            self.assertEqual([p['frames'] for p in plan],[200,100])
+            self.assertAlmostEqual(plan[0]['actual_speed'],.5)
+            plan=make_plan(clips,3,25,lambda p,k:8,'trim')
+            self.assertEqual(len(plan),1);self.assertEqual(plan[0]['frames'],75)
+            self.assertAlmostEqual(plan[0]['source'],3)
+    @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'),'FFmpeg required')
+    def test_ordered_mp4(self):
+        from worker import render
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);a=root/'red.mp4';b=root/'blue.mp4';audio=root/'narration.wav';out=root/'out'
+            for path,color in [(a,'red'),(b,'blue')]:
+                subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i',f'color=c={color}:s=160x120:r=25:d=2','-c:v','libx264','-pix_fmt','yuv420p',str(path)],check=True)
+            subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','sine=duration=6','-c:a','pcm_s16le',str(audio)],check=True)
+            cfg=options(dict(DEFAULT,resolution='160x120',fps='25',preset='ultrafast',montage_mode='fit'))
+            p=render(dict(audio=str(audio),media=str(root),clips=[dict(path=str(b)),dict(path=str(a))],output=str(out),settings=cfg))
+            self.assertAlmostEqual(probe(p,'a'),6,delta=.15);self.assertAlmostEqual(probe(p,'v'),6,delta=.2)
+            def pixel(t):
+                return subprocess.check_output(['ffmpeg','-v','error','-ss',str(t),'-i',str(p),'-frames:v','1','-vf','scale=1:1','-pix_fmt','rgb24','-f','rawvideo','-'])
+            early=pixel(1);late=pixel(4)
+            self.assertGreater(early[2],early[0]);self.assertGreater(late[0],late[2])
     def test_engine_zip(self):
         import io, zipfile
         from unittest.mock import patch
@@ -42,7 +69,7 @@ class Tests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):install_engine(root/'cancelled',lambda:True)
                 self.assertFalse((root/'cancelled').exists())
     def test_options(self):
-        self.assertEqual(options(DEFAULT)['resolution'],[1280,720]); self.assertEqual(options(DEFAULT)['fps'],30)
+        self.assertEqual(options(DEFAULT)['resolution'],[1920,1080]); self.assertEqual(options(DEFAULT)['fps'],30)
     def test_invalid(self):
         for change in [dict(resolution='1x1'),dict(min_clip_duration='9'),dict(effect_probability='nan'),dict(crf='52'),dict(overlap_duration='3')]:
             with self.assertRaises(ValueError):options(dict(DEFAULT,**change))

@@ -18,10 +18,20 @@ Have a podcast, audiobook, narration, song or voice recording? Add your favorite
 1. Install or extract Montagez and open it.
 2. In **Engine & setup**, click **Install engine and FFmpeg** once. Montagez downloads missing components automatically.
 3. Add your audio and a folder containing images or videos.
-4. Choose your video size, clip length, effects and output folder.
+4. Select the audio job and click **Arrange clips** to reorder videos, trim their start/end, or set playback speed. Choose **fit** (default), **trim**, or **legacy** in Render settings.
 5. Click **Render queue**. Your finished MP4 will be saved locally.
 
 You can work offline after setup, save projects, reorder jobs, monitor progress, and cancel a render whenever you need to.
+
+## Make your videos fit the narration
+
+Montagez accepts MP4, MOV, MKV and other supported videos, as well as images. It naturally sorts filenames (1, 2, 10), or you can arrange the order manually. With sequential selection the list is followed exactly.
+
+- **fit:** use every selected clip once, proportionally adjust their playback speeds to match the audio, and respect trim points. Your chosen speed is a relative weighting; the final speed is calculated to fit.
+- **trim:** keep each chosen speed, cut the last clip to the required length, and repeat the list if necessary and allowed.
+- **legacy:** retain mov3's short-clip planning and effects; per-clip trim/speed is not used in this mode.
+
+The fit and trim modes use clean cuts, preserve aspect ratio with padding, mute original video audio, and add your narration unchanged. Default output is 1920×1080 H.264 (libx264), AAC audio, MP4 with fast-start metadata. Original files are not modified. Video duration is checked within frame rounding tolerance. Extremely short or long inputs may result in very high or low playback speeds.
 
 ## Download options
 

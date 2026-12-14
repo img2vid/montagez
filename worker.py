@@ -3,6 +3,7 @@ import json, os, shutil, subprocess, sys, tempfile, traceback
 from pathlib import Path
 from studio import media_files, DATA
 import ffmpeg_setup
+from timeline import clips_for, make_plan, render_plan
 
 def invoke(cmd):
     p=subprocess.run([str(x) for x in cmd],stdout=subprocess.PIPE,stderr=subprocess.PIPE,encoding='utf-8',errors='replace')
@@ -48,6 +49,22 @@ def render(spec):
         else:
             os.environ.pop('LD_LIBRARY_PATH',None)
     if not ffmpeg_setup.find(DATA):raise RuntimeError('FFmpeg with libx264 unavailable. Run Engine & setup first.')
+    settings=spec['settings']; mode=settings.get('montage_mode','legacy')
+    if mode in ('fit','trim'):
+        import random
+        audio=Path(spec['audio']).resolve();out=Path(spec['output']).resolve();out.mkdir(parents=True,exist_ok=True)
+        duration=probe(audio,'a');final=unique_output(out,audio.stem)
+        clips=clips_for(spec,[] if 'clips' in spec else media_files(spec['media']))
+        if settings['selection_mode']=='random':random.shuffle(clips)
+        plan=make_plan(clips,duration,settings['fps'],probe,mode,settings['max_clip_duration'],settings['allow_reuse'])
+        with tempfile.TemporaryDirectory(prefix='montage-ordered-') as temp, tempfile.TemporaryDirectory(prefix='.montage-',dir=out) as partial:
+            visual=render_plan(plan,settings,temp,invoke);dest=Path(partial)/'final.mp4'
+            print('@PROGRESS 95.0 Adding narration and validating output',flush=True)
+            mux(visual,audio,dest,duration,settings['fps'],settings['preset'],settings['crf'])
+            shutil.move(dest,final)
+        if settings['metrics']:final.with_suffix('.json').write_text(json.dumps(dict(mode=mode,source_duration=duration,settings=settings,clips=plan,output_file=str(final)),indent=2),encoding='utf-8')
+        print('@PROGRESS 100.0 Complete',flush=True);print('Saved '+str(final),flush=True)
+        return final
     engine_path=Path(spec['engine']).resolve(); sys.path.insert(0,str(engine_path))
     from src.config.loader import load_config,get_config_loader
     from src.core.engine import VideoEngine,JobStatus
@@ -59,7 +76,8 @@ def render(spec):
     logdir=out/'logs'; logdir.mkdir(exist_ok=True); setup_logger(log_dir=str(logdir),log_level=settings['log_level'])
     with tempfile.TemporaryDirectory(prefix='montage-render-') as temp, tempfile.TemporaryDirectory(prefix='.montage-',dir=out) as partial:
         tmp=Path(temp); staged=tmp/'media'/audio.stem; staged.mkdir(parents=True); result_dir=Path(partial); encoded=tmp/'clips';encoded.mkdir()
-        for i,source in enumerate(media_files(spec['media'])):stage(source,staged/(f'{i:08d}'+source.suffix.lower()))
+        for i,c in enumerate(clips_for(spec,[] if 'clips' in spec else media_files(spec['media']))):
+            source=Path(c['path']);stage(source,staged/(f'{i:08d}'+source.suffix.lower()))
         transition_enabled=settings['transitions'] and settings['mode']=='quality' and settings['overlap_duration']>0
         overlap=settings['overlap_duration'] if transition_enabled else 0.0
         loader=get_config_loader(); fx=loader.load_effects().setdefault('effects',{}); fx.update(effect_probability=settings['effect_probability'],pan_amount=settings['pan_amount'])

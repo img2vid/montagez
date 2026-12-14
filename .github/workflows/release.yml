@@ -6,6 +6,7 @@ on:
       - 'studio.py'
       - 'ffmpeg_setup.py'
       - 'worker.py'
+      - 'timeline.py'
       - 'entry.py'
       - 'Montagez.spec'
       - 'requirements.txt'
